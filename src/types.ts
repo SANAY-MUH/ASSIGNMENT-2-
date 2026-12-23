@@ -21,7 +21,12 @@ export interface Product {
   stock: number;
   imageUrl: string;
   gallery: string[];
-  imageSource: 'local-asset' | 's3' | 'local-upload' | 'svg-illustration';
+  imageSource:
+    | 'local-asset'
+    | 'cloudinary'
+    | 'external-url'
+    | 'local-upload'
+    | 'svg-illustration';
   svgVariant?: 'tray' | 'stand' | 'notebooks';
   featured: boolean;
   newArrival: boolean;
@@ -93,34 +98,30 @@ export interface AuthUser {
   createdAt: string;
 }
 
-export interface AwsStatusReport {
+export interface SystemStatusReport {
   timestamp: string;
   environment: string;
-  s3: {
+  deploymentTarget: 'vercel-serverless' | 'node-server';
+  storage: {
+    provider: 'cloudinary' | 'local-fallback' | 'url-only';
     configured: boolean;
-    mode: 's3' | 'local-fallback';
-    region: string;
-    bucketName: string | null;
-    keyPrefix: string;
-    publicBaseUrl: string | null;
-    connectivity: 'verified' | 'unconfigured' | 'error';
+    cloudName: string | null;
+    folder: string;
     message: string;
   };
-  cloudwatch: {
-    enabled: boolean;
-    namespace: string;
-    region: string;
+  persistence: {
+    mode: 'file-json' | 'ephemeral-memory';
+    durableAcrossRestarts: boolean;
+    sessionSecretConfigured: boolean;
     message: string;
   };
-  server: {
+  runtime: {
     nodeVersion: string;
     platform: string;
     uptimeSeconds: number;
-    hostname: string;
     memoryUsedMb: number;
     memoryTotalMb: number;
-    loadAverage1m: number;
-    cpuCount: number;
+    region: string;
   };
   totals: {
     products: number;

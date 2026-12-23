@@ -91,10 +91,10 @@ export function ProductDetailView({
             <span>{product.category}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono">{product.sku}</span>
-            {product.imageSource === 's3' && (
+            {product.imageSource === 'cloudinary' && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>Hosted on Amazon S3</span>
+                <span>Cloud media</span>
               </>
             )}
           </div>

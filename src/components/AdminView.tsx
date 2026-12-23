@@ -9,11 +9,11 @@ import {
 } from 'lucide-react';
 import type {
   AuthUser,
-  AwsStatusReport,
   Order,
   OrderStatus,
   Product,
   ProductCategory,
+  SystemStatusReport,
 } from '../types';
 import { api, formatCurrency } from '../lib/api';
 
@@ -53,10 +53,10 @@ export function AdminView({
   const [authError, setAuthError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [tab, setTab] = useState<'products' | 'orders' | 'aws'>('products');
+  const [tab, setTab] = useState<'products' | 'orders' | 'system'>('products');
   const [orders, setOrders] = useState<Order[]>([]);
-  const [awsReport, setAwsReport] = useState<AwsStatusReport | null>(null);
-  const [loadingAws, setLoadingAws] = useState(false);
+  const [statusReport, setStatusReport] = useState<SystemStatusReport | null>(null);
+  const [loadingStatus, setLoadingStatus] = useState(false);
 
   // Add Product form state
   const [showAddForm, setShowAddForm] = useState(false);
@@ -67,9 +67,9 @@ export function AdminView({
   const [newSku, setNewSku] = useState('');
   const [newShortDesc, setNewShortDesc] = useState('');
   const [newImageUrl, setNewImageUrl] = useState('');
-  const [newImageSource, setNewImageSource] = useState<'s3' | 'local-upload' | 'local-asset'>(
-    'local-asset',
-  );
+  const [newImageSource, setNewImageSource] = useState<
+    'cloudinary' | 'external-url' | 'local-upload' | 'local-asset'
+  >('local-asset');
   const [uploading, setUploading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -90,22 +90,22 @@ export function AdminView({
         .then((res) => setOrders(res.orders))
         .catch(() => {});
     }
-    if (tab === 'aws') {
-      void refreshAws();
+    if (tab === 'system') {
+      void refreshSystemStatus();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin, token, tab]);
 
-  async function refreshAws() {
+  async function refreshSystemStatus() {
     if (!token) return;
-    setLoadingAws(true);
+    setLoadingStatus(true);
     try {
-      const report = await api.adminGetAwsStatus(token);
-      setAwsReport(report);
+      const report = await api.adminGetSystemStatus(token);
+      setStatusReport(report);
     } catch {
-      onNotify('Unable to load AWS status.');
+      onNotify('Unable to load system status.');
     } finally {
-      setLoadingAws(false);
+      setLoadingStatus(false);
     }
   }
 
@@ -143,9 +143,9 @@ export function AdminView({
       setNewImageUrl(result.url);
       setNewImageSource(result.storage);
       onNotify(
-        result.storage === 's3'
-          ? 'Image uploaded to Amazon S3.'
-          : 'Image stored via local upload fallback (S3 not configured).',
+        result.storage === 'cloudinary'
+          ? 'Image uploaded to Cloudinary.'
+          : 'Image stored via local upload fallback.',
       );
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Image upload failed.');
@@ -160,6 +160,15 @@ export function AdminView({
     if (!token) return;
     setFormError(null);
     try {
+      const trimmedUrl = newImageUrl.trim();
+      const resolvedSource = trimmedUrl
+        ? newImageSource === 'cloudinary' || newImageSource === 'local-upload'
+          ? newImageSource
+          : trimmedUrl.startsWith('/')
+            ? 'local-asset'
+            : 'external-url'
+        : 'svg-illustration';
+
       await api.adminCreateProduct(
         {
           name: newName,
@@ -169,8 +178,8 @@ export function AdminView({
           sku: newSku,
           shortDescription: newShortDesc,
           description: newShortDesc,
-          imageUrl: newImageUrl,
-          imageSource: newImageUrl ? newImageSource : 'svg-illustration',
+          imageUrl: trimmedUrl,
+          imageSource: resolvedSource,
         },
         token,
       );
@@ -178,6 +187,7 @@ export function AdminView({
       setNewSku('');
       setNewShortDesc('');
       setNewImageUrl('');
+      setNewImageSource('local-asset');
       setShowAddForm(false);
       await onProductsChanged();
       onNotify('Product added to catalogue.');
@@ -225,8 +235,8 @@ export function AdminView({
         <h1 className="font-display text-3xl font-medium text-[#18181B]">Admin Console</h1>
         <p className="mt-2 text-sm text-[#71717A]">
           {adminMode === 'setup-required'
-            ? 'First-run setup: create an administrator password to manage inventory, orders, and AWS diagnostics.'
-            : 'Sign in with your administrator password to manage catalogue items, orders, and infrastructure status.'}
+            ? 'First-run setup: create an administrator password to manage inventory, orders, and system diagnostics.'
+            : 'Sign in with your administrator password to manage catalogue items, orders, and deployment status.'}
         </p>
 
         <form
@@ -285,8 +295,10 @@ export function AdminView({
                 : 'Sign in to Admin'}
           </button>
           <p className="text-xs text-[#71717A]">
-            For production EC2 deployments, you may also override this via the server-side{' '}
-            <code className="font-mono text-[11px]">ADMIN_PASSCODE</code> environment variable.
+            For production Vercel deployments, configure{' '}
+            <code className="font-mono text-[11px]">ADMIN_PASSCODE</code> and{' '}
+            <code className="font-mono text-[11px]">SESSION_SECRET</code> in project environment
+            variables.
           </p>
         </form>
       </div>
@@ -299,7 +311,7 @@ export function AdminView({
         <div>
           <h1 className="font-display text-3xl font-medium text-[#18181B]">Store Administration</h1>
           <p className="mt-1 text-sm text-[#71717A]">
-            Manage catalogue inventory, S3 image uploads, orders, and AWS runtime status.
+            Manage catalogue inventory, product imagery, orders, and deployment runtime status.
           </p>
         </div>
         <button
@@ -317,7 +329,7 @@ export function AdminView({
           [
             { id: 'products', label: 'Products' },
             { id: 'orders', label: 'Orders' },
-            { id: 'aws', label: 'AWS Status' },
+            { id: 'system', label: 'System Status' },
           ] as const
         ).map((item) => (
           <button
@@ -419,7 +431,7 @@ export function AdminView({
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-[#52525B]">
-                  Upload product image (S3 / local fallback)
+                  Upload image (Cloudinary / local fallback)
                 </span>
                 <div className="mt-1 flex items-center gap-3">
                   <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-md border border-[#D4D0C8] bg-[#FAF9F7] px-3 text-xs font-medium text-[#18181B] hover:border-[#18181B]">
@@ -434,10 +446,29 @@ export function AdminView({
                   </label>
                   {newImageUrl && (
                     <span className="truncate font-mono text-[11px] text-[#52525B]">
-                      {newImageSource === 's3' ? 'Uploaded to S3' : 'Stored locally'}
+                      {newImageSource === 'cloudinary'
+                        ? 'Uploaded to Cloudinary'
+                        : newImageSource === 'local-upload'
+                          ? 'Stored locally'
+                          : 'URL set'}
                     </span>
                   )}
                 </div>
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="text-xs font-medium text-[#52525B]">
+                  Or direct image URL (optional)
+                </span>
+                <input
+                  type="url"
+                  value={newImageUrl}
+                  onChange={(e) => {
+                    setNewImageUrl(e.target.value);
+                    setNewImageSource(e.target.value.startsWith('/') ? 'local-asset' : 'external-url');
+                  }}
+                  placeholder="https://example.com/product.jpg"
+                  className="mt-1 h-10 w-full rounded-md border border-[#D4D0C8] px-3 text-sm"
+                />
               </label>
               <label className="block sm:col-span-2">
                 <span className="text-xs font-medium text-[#52525B]">Short description</span>
@@ -487,13 +518,15 @@ export function AdminView({
                     <td className="px-4 py-3 text-[#52525B]">{p.category}</td>
                     <td className="px-4 py-3 font-mono text-xs text-[#71717A]">{p.sku}</td>
                     <td className="px-4 py-3 text-xs text-[#52525B]">
-                      {p.imageSource === 's3'
-                        ? 'Amazon S3'
-                        : p.imageSource === 'local-upload'
-                          ? 'Local upload'
-                          : p.imageSource === 'svg-illustration'
-                            ? 'SVG visual'
-                            : 'Bundled asset'}
+                      {p.imageSource === 'cloudinary'
+                        ? 'Cloudinary'
+                        : p.imageSource === 'external-url'
+                          ? 'External URL'
+                          : p.imageSource === 'local-upload'
+                            ? 'Local upload'
+                            : p.imageSource === 'svg-illustration'
+                              ? 'SVG visual'
+                              : 'Static asset'}
                     </td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-[#18181B]">
                       {formatCurrency(p.price)}
@@ -604,106 +637,102 @@ export function AdminView({
         </div>
       )}
 
-      {tab === 'aws' && (
+      {tab === 'system' && (
         <div className="mt-8">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-semibold text-[#18181B]">
-                Live AWS integration & runtime report
+                Deployment & runtime report
               </h2>
               <p className="mt-0.5 text-xs text-[#71717A]">
-                Reads actual server environment and host metrics — unconfigured AWS services are
-                reported honestly.
+                Displays actual storage, persistence, and runtime configuration detected by the
+                server.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => void refreshAws()}
-              disabled={loadingAws}
+              onClick={() => void refreshSystemStatus()}
+              disabled={loadingStatus}
               className="inline-flex items-center gap-1.5 rounded-md border border-[#D4D0C8] bg-white px-3.5 py-2 text-xs font-medium text-[#18181B] hover:border-[#18181B] disabled:opacity-60"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingAws ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingStatus ? 'animate-spin' : ''}`} />
               Refresh
             </button>
           </div>
 
-          {!awsReport ? (
+          {!statusReport ? (
             <p className="mt-6 text-sm text-[#71717A]">Checking runtime configuration…</p>
           ) : (
             <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
               <section className="rounded-lg border border-[#E6E3DD] bg-white p-6">
-                <h3 className="text-sm font-semibold text-[#18181B]">Amazon S3 Storage</h3>
-                <p className="mt-1 text-xs text-[#52525B]">{awsReport.s3.message}</p>
+                <h3 className="text-sm font-semibold text-[#18181B]">Media Storage</h3>
+                <p className="mt-1 text-xs text-[#52525B]">{statusReport.storage.message}</p>
                 <dl className="mt-4 space-y-2 border-t border-[#EEEDE9] pt-4 text-xs">
                   <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Active mode</dt>
-                    <dd className="font-mono text-[#18181B]">{awsReport.s3.mode}</dd>
+                    <dt className="text-[#71717A]">Provider</dt>
+                    <dd className="font-mono text-[#18181B]">{statusReport.storage.provider}</dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Connectivity</dt>
-                    <dd className="font-mono text-[#18181B]">{awsReport.s3.connectivity}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Bucket</dt>
+                    <dt className="text-[#71717A]">Cloud name</dt>
                     <dd className="font-mono text-[#18181B]">
-                      {awsReport.s3.bucketName || 'Not set'}
+                      {statusReport.storage.cloudName || 'Not set'}
                     </dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Region</dt>
-                    <dd className="font-mono text-[#18181B]">{awsReport.s3.region}</dd>
+                    <dt className="text-[#71717A]">Upload folder</dt>
+                    <dd className="font-mono text-[#18181B]">{statusReport.storage.folder}</dd>
                   </div>
                 </dl>
               </section>
 
               <section className="rounded-lg border border-[#E6E3DD] bg-white p-6">
-                <h3 className="text-sm font-semibold text-[#18181B]">Amazon CloudWatch</h3>
-                <p className="mt-1 text-xs text-[#52525B]">{awsReport.cloudwatch.message}</p>
+                <h3 className="text-sm font-semibold text-[#18181B]">Data Persistence & Auth</h3>
+                <p className="mt-1 text-xs text-[#52525B]">{statusReport.persistence.message}</p>
                 <dl className="mt-4 space-y-2 border-t border-[#EEEDE9] pt-4 text-xs">
                   <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Custom metrics enabled</dt>
+                    <dt className="text-[#71717A]">Persistence mode</dt>
+                    <dd className="font-mono text-[#18181B]">{statusReport.persistence.mode}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-[#71717A]">Durable across restarts</dt>
                     <dd className="font-mono text-[#18181B]">
-                      {awsReport.cloudwatch.enabled ? 'true' : 'false'}
+                      {statusReport.persistence.durableAcrossRestarts ? 'true' : 'false'}
                     </dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Namespace</dt>
-                    <dd className="font-mono text-[#18181B]">{awsReport.cloudwatch.namespace}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Region</dt>
-                    <dd className="font-mono text-[#18181B]">{awsReport.cloudwatch.region}</dd>
+                    <dt className="text-[#71717A]">SESSION_SECRET set</dt>
+                    <dd className="font-mono text-[#18181B]">
+                      {statusReport.persistence.sessionSecretConfigured ? 'true' : 'false'}
+                    </dd>
                   </div>
                 </dl>
               </section>
 
               <section className="rounded-lg border border-[#E6E3DD] bg-white p-6">
-                <h3 className="text-sm font-semibold text-[#18181B]">Host / EC2 Runtime</h3>
+                <h3 className="text-sm font-semibold text-[#18181B]">Server Runtime</h3>
                 <dl className="mt-4 space-y-2 text-xs">
                   <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Node version</dt>
-                    <dd className="font-mono text-[#18181B]">{awsReport.server.nodeVersion}</dd>
+                    <dt className="text-[#71717A]">Target</dt>
+                    <dd className="font-mono text-[#18181B]">{statusReport.deploymentTarget}</dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-[#71717A]">Platform</dt>
-                    <dd className="font-mono text-[#18181B]">{awsReport.server.platform}</dd>
+                    <dt className="text-[#71717A]">Region</dt>
+                    <dd className="font-mono text-[#18181B]">{statusReport.runtime.region}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-[#71717A]">Node version</dt>
+                    <dd className="font-mono text-[#18181B]">{statusReport.runtime.nodeVersion}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-[#71717A]">Uptime</dt>
                     <dd className="font-mono tabular-nums text-[#18181B]">
-                      {awsReport.server.uptimeSeconds}s
+                      {statusReport.runtime.uptimeSeconds}s
                     </dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-[#71717A]">Memory used</dt>
                     <dd className="font-mono tabular-nums text-[#18181B]">
-                      {awsReport.server.memoryUsedMb} / {awsReport.server.memoryTotalMb} MB
-                    </dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-[#71717A]">1m load avg ({awsReport.server.cpuCount} vCPU)</dt>
-                    <dd className="font-mono tabular-nums text-[#18181B]">
-                      {awsReport.server.loadAverage1m}
+                      {statusReport.runtime.memoryUsedMb} / {statusReport.runtime.memoryTotalMb} MB
                     </dd>
                   </div>
                 </dl>
@@ -715,31 +744,31 @@ export function AdminView({
                   <div className="flex justify-between">
                     <dt className="text-[#71717A]">Active products</dt>
                     <dd className="font-mono tabular-nums text-[#18181B]">
-                      {awsReport.totals.products}
+                      {statusReport.totals.products}
                     </dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-[#71717A]">Low stock (≤ 10)</dt>
                     <dd className="font-mono tabular-nums text-[#18181B]">
-                      {awsReport.totals.lowStockProducts}
+                      {statusReport.totals.lowStockProducts}
                     </dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-[#71717A]">Orders placed</dt>
                     <dd className="font-mono tabular-nums text-[#18181B]">
-                      {awsReport.totals.orders}
+                      {statusReport.totals.orders}
                     </dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-[#71717A]">Registered customers</dt>
                     <dd className="font-mono tabular-nums text-[#18181B]">
-                      {awsReport.totals.registeredCustomers}
+                      {statusReport.totals.registeredCustomers}
                     </dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-[#71717A]">Gross simulated sales</dt>
                     <dd className="font-mono tabular-nums text-[#18181B]">
-                      {formatCurrency(awsReport.totals.totalOrderValue)}
+                      {formatCurrency(statusReport.totals.totalOrderValue)}
                     </dd>
                   </div>
                 </dl>

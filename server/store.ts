@@ -14,30 +14,14 @@ export interface PersistedData {
   adminPasswordHash: string | null;
 }
 
-export interface SessionRecord {
-  userId: string;
-  role: 'customer' | 'admin';
-  email: string;
-  name: string;
-  createdAt: number;
-}
-
+export const isVercelServerless = process.env.VERCEL === '1';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
-const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
-
-const sessions = new Map<string, SessionRecord>();
-
-function ensureDirs(): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
-
 function createInitialData(): PersistedData {
   return {
-    products: INITIAL_PRODUCTS,
+    products: structuredClone(INITIAL_PRODUCTS),
     orders: [],
     users: [],
     adminPasswordHash: null,
@@ -45,42 +29,68 @@ function createInitialData(): PersistedData {
 }
 
 let cachedData: PersistedData | null = null;
+let writableFileStorage = !isVercelServerless;
 
-export function loadStore(): PersistedData {
-  if (cachedData) return cachedData;
-  ensureDirs();
-  if (!fs.existsSync(STORE_PATH)) {
-    const fresh = createInitialData();
-    saveStore(fresh);
-    cachedData = fresh;
-    return fresh;
-  }
+function ensureDirs(): boolean {
+  if (isVercelServerless) return false;
   try {
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<PersistedData>;
-    const normalized: PersistedData = {
-      products: Array.isArray(parsed.products) ? parsed.products : INITIAL_PRODUCTS,
-      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
-      users: Array.isArray(parsed.users) ? parsed.users : [],
-      adminPasswordHash:
-        typeof parsed.adminPasswordHash === 'string' ? parsed.adminPasswordHash : null,
-    };
-    cachedData = normalized;
-    return normalized;
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    return true;
   } catch {
-    const fresh = createInitialData();
-    saveStore(fresh);
-    cachedData = fresh;
-    return fresh;
+    writableFileStorage = false;
+    return false;
   }
 }
 
+export function getPersistenceMode(): 'file-json' | 'ephemeral-memory' {
+  return writableFileStorage && !isVercelServerless ? 'file-json' : 'ephemeral-memory';
+}
+
+export function loadStore(): PersistedData {
+  if (cachedData) return cachedData;
+
+  if (ensureDirs() && fs.existsSync(STORE_PATH)) {
+    try {
+      const raw = fs.readFileSync(STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<PersistedData>;
+      const normalized: PersistedData = {
+        products: Array.isArray(parsed.products)
+          ? parsed.products
+          : structuredClone(INITIAL_PRODUCTS),
+        orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+        users: Array.isArray(parsed.users) ? parsed.users : [],
+        adminPasswordHash:
+          typeof parsed.adminPasswordHash === 'string' ? parsed.adminPasswordHash : null,
+      };
+      cachedData = normalized;
+      return normalized;
+    } catch {
+      const fresh = createInitialData();
+      saveStore(fresh);
+      return fresh;
+    }
+  }
+
+  const fresh = createInitialData();
+  saveStore(fresh);
+  return fresh;
+}
+
 export function saveStore(data: PersistedData): void {
-  ensureDirs();
-  const tempPath = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tempPath, STORE_PATH);
   cachedData = data;
+  if (!ensureDirs()) {
+    // On Vercel serverless runtimes, the bundle filesystem is read-only.
+    // Keep updates in warm instance memory without crashing checkout/admin flows.
+    return;
+  }
+  try {
+    const tempPath = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tempPath, STORE_PATH);
+  } catch {
+    writableFileStorage = false;
+  }
 }
 
 export function toPublicUser(user: StoredUser): AuthUser {
@@ -91,24 +101,4 @@ export function toPublicUser(user: StoredUser): AuthUser {
     role: user.role,
     createdAt: user.createdAt,
   };
-}
-
-export function createSession(token: string, record: Omit<SessionRecord, 'createdAt'>): void {
-  sessions.set(token, { ...record, createdAt: Date.now() });
-}
-
-export function getSession(token: string | null): SessionRecord | null {
-  if (!token) return null;
-  const session = sessions.get(token);
-  if (!session) return null;
-  if (Date.now() - session.createdAt > SESSION_TTL_MS) {
-    sessions.delete(token);
-    return null;
-  }
-  return session;
-}
-
-export function deleteSession(token: string | null): void {
-  if (!token) return;
-  sessions.delete(token);
 }

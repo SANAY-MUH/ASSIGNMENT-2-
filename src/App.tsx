@@ -485,18 +485,18 @@ export default function App() {
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-[#18181B]">
-                    Cloud-ready architecture
+                    Production-ready architecture
                   </h3>
                   <p className="mt-3 text-sm leading-relaxed text-[#52525B]">
-                    Engineered for deployment on Amazon EC2 with product media storage on Amazon S3
-                    and infrastructure monitoring via Amazon CloudWatch.
+                    Deployed as a React and Vite storefront paired with Vercel serverless API
+                    functions, signed session security, and flexible cloud media support.
                   </p>
                   <button
                     type="button"
                     onClick={() => navigate({ view: 'admin' })}
                     className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-[#18181B] underline decoration-[#C7C2B8] underline-offset-4 hover:decoration-[#B45309]"
                   >
-                    Inspect admin & AWS status
+                    Inspect admin & system status
                   </button>
                 </div>
               </div>
@@ -663,8 +663,8 @@ export default function App() {
           <div>
             <p className="font-display text-lg font-medium text-[#18181B]">Kestrel Goods</p>
             <p className="mt-2 max-w-xs text-xs leading-relaxed text-[#71717A]">
-              CS439 Cloud Computing Assignment No. 2 storefront — prepared for Amazon EC2, S3, and
-              CloudWatch deployment.
+              CS439 Cloud Computing Assignment No. 2 storefront — migrated to Vercel for production
+              hosting.
             </p>
           </div>
           <div className="flex flex-wrap gap-10 text-xs text-[#52525B]">

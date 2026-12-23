@@ -1,12 +1,14 @@
 import type {
   AuthUser,
-  AwsStatusReport,
   CustomerInfo,
   Order,
   OrderStatus,
   PaymentMethod,
   Product,
+  SystemStatusReport,
 } from '../types';
+
+const API_BASE = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 
 export interface ApiProductsResponse {
   products: Product[];
@@ -28,7 +30,7 @@ async function request<T>(
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const message =
@@ -112,7 +114,7 @@ export const api = {
   adminUploadImage: (file: File, token: string) => {
     const form = new FormData();
     form.append('image', file);
-    return request<{ url: string; storage: 's3' | 'local-upload'; key: string }>(
+    return request<{ url: string; storage: 'cloudinary' | 'local-upload'; key: string }>(
       '/api/admin/upload',
       { method: 'POST', body: form },
       token,
@@ -150,8 +152,8 @@ export const api = {
       token,
     ),
 
-  adminGetAwsStatus: (token: string) =>
-    request<AwsStatusReport>('/api/admin/aws-status', {}, token),
+  adminGetSystemStatus: (token: string) =>
+    request<SystemStatusReport>('/api/admin/system-status', {}, token),
 };
 
 export function formatCurrency(value: number): string {

@@ -1,6 +1,6 @@
 {
   "name": "Kestrel Goods",
-  "description": "Architectural desk objects, audio hardware, lighting, and everyday carry — a full-stack e-commerce storefront prepared for AWS EC2, S3, and CloudWatch deployment.",
+  "description": "Architectural desk objects, audio hardware, lighting, and everyday carry — a full-stack e-commerce storefront ready for Vercel production deployment.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

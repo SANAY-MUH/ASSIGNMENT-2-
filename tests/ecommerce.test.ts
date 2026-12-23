@@ -8,10 +8,13 @@ import {
   isValidImageUrl,
   resolveSafeFilePath,
   safeCompareString,
-  sanitizeS3KeySegment,
+  sanitizeStorageKeySegment,
+  signCloudinaryParams,
+  signSessionToken,
   slugify,
   validateCustomerInfo,
   verifyPassword,
+  verifySessionToken,
 } from '../server/security.ts';
 import { FLAT_SHIPPING_FEE, FREE_SHIPPING_THRESHOLD, INITIAL_PRODUCTS } from '../server/seedData.ts';
 
@@ -22,6 +25,47 @@ test('password hashing uses random salt and verifies accurately', () => {
   assert.equal(verifyPassword('StrongPass#2026', hash1), true);
   assert.equal(verifyPassword('WrongPass#2026', hash1), false);
   assert.equal(verifyPassword('StrongPass#2026', 'malformed'), false);
+});
+
+test('stateless HMAC session tokens verify, detect tampering, and expire', () => {
+  const token = signSessionToken({
+    userId: 'usr-123',
+    role: 'customer',
+    email: 'buyer@example.com',
+    name: 'Test Buyer',
+  });
+  const verified = verifySessionToken(token);
+  assert.equal(verified?.userId, 'usr-123');
+  assert.equal(verified?.role, 'customer');
+
+  const tampered = `${token.slice(0, -2)}xx`;
+  assert.equal(verifySessionToken(tampered), null);
+
+  const expired = signSessionToken(
+    {
+      userId: 'usr-expired',
+      role: 'customer',
+      email: 'old@example.com',
+      name: 'Expired User',
+    },
+    -1000,
+  );
+  assert.equal(verifySessionToken(expired), null);
+});
+
+test('Cloudinary signature generator produces deterministic SHA-1 digest', () => {
+  const sig = signCloudinaryParams(
+    { timestamp: 1700000000, folder: 'kestrel-goods', public_id: 'lamp-01' },
+    'test-secret',
+  );
+  assert.match(sig, /^[0-9a-f]{40}$/);
+  assert.equal(
+    sig,
+    signCloudinaryParams(
+      { public_id: 'lamp-01', timestamp: 1700000000, folder: 'kestrel-goods' },
+      'test-secret',
+    ),
+  );
 });
 
 test('safeCompareString compares equal and unequal strings securely', () => {
@@ -83,13 +127,13 @@ test('validateCustomerInfo accepts valid input and rejects invalid fields', () =
   assert.equal(badEmail.valid, false);
 });
 
-test('S3 key sanitization and path traversal defense block unsafe names', () => {
-  assert.equal(sanitizeS3KeySegment('../../etc/passwd'), 'etc-passwd');
-  assert.equal(sanitizeS3KeySegment('Lamp Photo (Final).JPG'), 'lamp-photo-final-.jpg');
+test('storage key sanitization and path traversal defense block unsafe names', () => {
+  assert.equal(sanitizeStorageKeySegment('../../etc/passwd'), 'etc-passwd');
+  assert.equal(sanitizeStorageKeySegment('Lamp Photo (Final).JPG'), 'lamp-photo-final-.jpg');
   const resolved = resolveSafeFilePath('/tmp/uploads', '../secret.env');
   assert.equal(resolved, '/tmp/uploads/secret.env');
   assert.equal(isValidImageUrl('javascript:alert(1)'), false);
-  assert.equal(isValidImageUrl('https://bucket.s3.us-east-1.amazonaws.com/products/a.jpg'), true);
+  assert.equal(isValidImageUrl('https://res.cloudinary.com/demo/image/upload/lamp.jpg'), true);
   assert.equal(isValidImageUrl('/api/uploads/sample.jpg'), true);
   assert.equal(isValidEmail('student@cs439.edu'), true);
   assert.equal(slugify('K1 Pivot Task Lamp'), 'k1-pivot-task-lamp');

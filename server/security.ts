@@ -16,6 +16,29 @@ export const ALLOWED_PAYMENT_METHODS: PaymentMethod[] = [
   'simulated_bank_transfer',
 ];
 
+// Ephemeral fallback strictly for local dev when SESSION_SECRET is unset.
+// Always configure SESSION_SECRET in Vercel environment variables for production.
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+
+export interface SessionPayload {
+  userId: string;
+  role: 'customer' | 'admin';
+  email: string;
+  name: string;
+  iat: number;
+  exp: number;
+}
+
+function getSigningSecret(): string {
+  const configured = (process.env.SESSION_SECRET || '').trim();
+  return configured || EPHEMERAL_SESSION_SECRET;
+}
+
+export function isSessionSecretConfigured(): boolean {
+  return Boolean((process.env.SESSION_SECRET || '').trim());
+}
+
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -40,8 +63,55 @@ export function safeCompareString(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function generateToken(): string {
-  return crypto.randomBytes(32).toString('base64url');
+export function signSessionToken(
+  user: Omit<SessionPayload, 'iat' | 'exp'>,
+  ttlMs = TOKEN_TTL_MS,
+): string {
+  const now = Date.now();
+  const payload: SessionPayload = {
+    ...user,
+    iat: now,
+    exp: now + ttlMs,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(encodedPayload)
+    .digest('base64url');
+  return `${encodedPayload}.${signature}`;
+}
+
+export function verifySessionToken(token: string | null): SessionPayload | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encodedPayload, signature] = parts;
+  if (!encodedPayload || !signature) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(encodedPayload)
+    .digest('base64url');
+
+  if (!safeCompareString(signature, expectedSig)) return null;
+
+  try {
+    const payload = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8'),
+    ) as SessionPayload;
+    if (
+      !payload ||
+      typeof payload.userId !== 'string' ||
+      (payload.role !== 'customer' && payload.role !== 'admin') ||
+      typeof payload.exp !== 'number' ||
+      Date.now() > payload.exp
+    ) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
 }
 
 export function generateOrderReference(date = new Date()): string {
@@ -61,7 +131,7 @@ export function slugify(input: string): string {
     .slice(0, 80);
 }
 
-export function sanitizeS3KeySegment(input: string): string {
+export function sanitizeStorageKeySegment(input: string): string {
   return input
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, '-')
@@ -152,4 +222,12 @@ export function calculateOrderTotals(
   const shippingFee = subtotal >= freeShippingThreshold || subtotal === 0 ? 0 : flatShippingFee;
   const total = Number((subtotal + shippingFee).toFixed(2));
   return { subtotal, shippingFee, total };
+}
+
+export function signCloudinaryParams(params: Record<string, string | number>, apiSecret: string): string {
+  const sorted = Object.keys(params)
+    .sort()
+    .map((key) => `${key}=${params[key]}`)
+    .join('&');
+  return crypto.createHash('sha1').update(`${sorted}${apiSecret}`).digest('hex');
 }
