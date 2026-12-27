@@ -12,3 +12,4 @@ coverage/
 *.ppk
 data/
 server/data/
+.env
